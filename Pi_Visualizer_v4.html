@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>π — Infinite Walk</title>
+<style>
+:root{color-scheme:dark;--bg:#070b13;--panel:#111925;--fg:#eef7ff;--muted:#a4b4c7;--accent:#71e2f5;--border:#2b3b4b}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}button,input,select{font:inherit}select{width:100%;color:var(--fg);background:#192635;border:1px solid var(--border);border-radius:7px;padding:6px 8px}select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button{cursor:pointer;color:var(--fg);background:#192635;border:1px solid var(--border);border-radius:8px;padding:8px 12px;min-height:36px}button:hover{background:#26394b}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button.primary{background:#173745;border-color:#377083;color:#b9f5ff}button.primary:hover{background:#214e60}
+#hud{position:fixed;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));width:min(370px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;background:rgba(12,20,31,.94);border:1px solid var(--border);border-radius:14px;padding:15px;box-shadow:0 8px 32px #0005;backdrop-filter:none}
+.head{display:flex;align-items:center;justify-content:space-between;gap:8px}.head h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.01em}.head button{padding:4px 9px;min-height:29px;color:var(--muted)}.muted{color:var(--muted);font-size:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:7px 12px;margin:11px 0 8px}.number{font-size:22px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.025em}.digits{background:#070e18;border:1px solid #253445;padding:9px;border-radius:7px;color:var(--accent);font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;min-height:38px;overflow-wrap:anywhere;word-break:break-all}.controls{margin-top:10px;display:grid;gap:8px}.range-line{display:flex;align-items:center;justify-content:space-between;gap:8px}.range-line output{font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums}input[type=range]{display:block;width:100%;margin:5px 0 0;accent-color:var(--accent)}input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}.check{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:12px}.buttons{display:flex;flex-wrap:wrap;gap:6px}.buttons button{flex:1 1 auto;font-size:12px}.foot{display:flex;gap:10px;align-items:center;border-top:1px solid var(--border);padding-top:10px;margin-top:12px}.legend{width:88px;height:88px;flex:none}.foot p{margin:0}.status{margin-top:7px;min-height:1.3em;font-size:11px;color:var(--muted)}#show{position:fixed;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));background:#111925e8;font-size:13px;z-index:2}[hidden]{display:none!important}
+@media(max-height:850px){.foot{display:none}}
+@media(max-height:530px) and (min-width:560px){#hud{width:min(540px,calc(100% - 24px));}.controls{grid-template-columns:1fr 1fr;align-items:center;gap:8px 14px}.buttons{grid-column:1/-1}.foot{display:none}.stats{margin:7px 0}.number{font-size:20px}}
+</style>
+</head>
+<body>
+<canvas id="canvas" aria-label="Continuous line drawing of the digits of pi"></canvas>
+<button id="show" hidden>π · Show controls</button>
+<section id="hud" aria-label="Pi visualizer controls">
+ <div class="head"><h1>π / Infinite Walk · V4.4</h1><button id="hide" title="Hide controls (H)">Hide</button></div>
+ <div class="muted">One digit. One direction. An unbounded path.</div>
+ <div class="stats">
+  <div><div class="muted">Digits drawn</div><div class="number" id="count">0</div></div>
+  <div><div class="muted">Actual digits/sec</div><div class="number" id="rate">0</div></div>
+  <div><div class="muted">View FPS</div><div class="number" id="fps">0</div></div>
+  <div><div class="muted">Digits buffered</div><div class="number" id="buffer">0</div></div>
+ </div>
+ <div class="muted">π · most recent digits</div><div class="digits" id="digits" aria-live="off">Calculating…</div>
+ <div class="status" id="status" role="status">Computing π live…</div>
+ <div class="muted" id="supplyInfo">Building a digit reserve…</div>
+ <details class="muted" style="margin-top:6px"><summary>Performance details</summary><div id="diagnostics">Collecting timings…</div><p>Drawing is paced to the calculation reserve in every mode. Larger π calculations take longer; the path slows smoothly while the next block is prepared. Digits are calculated and certified locally.</p></details>
+ <div class="controls">
+  <div><label for="performance">Performance mode</label><select id="performance"><option value="adaptive" selected>Adaptive · aim for 60 FPS</option><option value="max">Maximum · aim for 30 FPS</option><option value="manual">Manual · chosen speed ceiling</option></select></div>
+  <div><div class="range-line"><label for="speed">Speed ceiling</label><output id="speedValue" for="speed">1,000,000 / sec</output></div><input id="speed" type="range" min="0" max="16" value="16" step="1"><div class="muted" id="targetInfo">Current target: 2,400 / sec</div></div>
+  <div><label for="guard">Calculation safety limit</label><select id="guard"><option value="1000000">1 million digits</option><option value="5000000" selected>5 million digits (default)</option><option value="10000000">10 million digits</option><option value="25000000">25 million digits</option><option value="0">Unlimited · higher resource use</option></select></div>
+  <div><div class="range-line"><label for="length">Line length</label><output id="lengthValue" for="length">8 units</output></div><input id="length" type="range" min="1" max="36" value="8" step="1"></div>
+  <div><div class="range-line"><label>Camera</label><output id="cameraInfo">100% zoom</output></div><div class="buttons" style="margin-top:6px"><button class="primary" id="follow" aria-pressed="true" title="Follow the latest point (V)">Follow point</button><button id="all" aria-pressed="false" title="Fit the whole drawing (V)">Show everything</button></div></div>
+  <label class="check"><input type="checkbox" id="fade" checked> Fade trail out over 30 seconds</label>
+  <div class="muted" id="overlapKey" style="display:flex;align-items:center;gap:9px;font-size:11px" aria-label="Colors count full-line retraces in either direction" title="The same complete line must be drawn again; crossing another line does not count.">Line passes</div>
+  <div class="muted" id="navigationHint" hidden>Drag to pan · Scroll at the cursor to zoom · Double-click to zoom in. Choose a camera button to reset the view.</div>
+  <div class="muted" id="detailStatus" hidden>Refining line detail…</div>
+  <div class="buttons"><button class="primary" id="pause">Pause</button><button id="reset">Restart</button><button id="save">Save PNG</button><button id="full">Fullscreen</button></div>
+ </div>
+ <div class="foot"><svg class="legend" id="legend" viewBox="0 0 100 100" aria-label="Direction compass: zero up, digits clockwise"></svg><p class="muted">0 points up. Each next digit rotates clockwise by 36°. The camera moves; the path never wraps. Press V to switch views. Older history is compressed into a fixed-size raster. Drawing speed adapts to frame time and the available calculation reserve.</p></div>
+</section>
+<script>
+'use strict';
+// V4.4: count complete undirected segments; intersections are not retraces.
+// V4.3: preserve the original digits and per-batch length/time/position so paused
+// close-ups can be redrawn as vectors. Build only visible detail in short slices.
+// V4.2: paused mouse navigation and overlap-count colors in world coordinates.
+// V4.1: a bounded, local-resolution trail fades completely within 30 seconds.
+// The complete archive is used only for Show everything or with fading off.
+// V4: calculate ahead, transfer complete certified suffixes, and pace drawing to
+// both the frame budget and the digit reserve. The worker remains a single
+// background thread; camera and history storage retain their constant bounds.
+// Chudnovsky binary splitting. Adjacent alternating partial sums and integer
+// square-root bounds certify each published decimal prefix, not just an estimate.
+function makePiEngine(){
+ const C=10939058860032000n;
+ function join(a,b){return {p:a.p*b.p,q:a.q*b.q,t:a.t*b.q+a.p*b.t};}
+ function split(a,b){
+  if(b-a===1){if(a===0)return {p:1n,q:1n,t:13591409n};const k=BigInt(a),p=(6n*k-5n)*(2n*k-1n)*(6n*k-1n),q=k*k*k*C;return {p,q,t:p*(13591409n+545140134n*k)*(a%2?-1n:1n)};}
+  const m=a+Math.floor((b-a)/2);return join(split(a,m),split(m,b));
+ }
+ function sqrt(n,x){for(;;){const z=(x+n/x)>>1n;if(z>=x)return x;x=z;}}
+ let terms=0,sum=null,cache='',index=0,precision=0;
+ function extend(n){if(n>terms){const extra=split(terms,n);sum=sum?join(sum,extra):extra;terms=n;}return sum;}
+ function calculate(total){
+  const places=total-1;
+  for(let guard=24;;guard+=16){
+   const work=places+guard,n=Math.ceil((work+10)/14)+2;
+   const a=extend(n),b=join(a,split(n,n+1));
+   const lowS=n%2?b:a,highS=n%2?a:b;
+   const scale=10n**BigInt(work),root=sqrt(10005n*scale*scale,101n*scale),div=10n**BigInt(guard);
+   const lo=426880n*root*highS.q/(highS.t*div);
+   const hi=426880n*(root+1n)*lowS.q/(lowS.t*div);
+   if(lo===hi){const result=lo.toString();if(result.length!==total||!result.startsWith('3'))throw Error('Unexpected decimal prefix');return result;}
+  }
+ }
+ return {take(n,limit=Infinity){
+  if(index+n>limit)throw Error("Calculation safety limit reached");
+  if(index+n>precision){const target=Math.min(limit,Math.max(8192,index+n));const result=calculate(target);if(cache&&!result.startsWith(cache))throw Error('Decimal prefix verification failed');cache=result;precision=target;}
+  const digits=new Uint8Array(n);for(let i=0;i<n;i++)digits[i]=cache.charCodeAt(index++)-48;
+  return {digits,precision};
+ }};
+}
+const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+const BG='#070b13',INK='#71e2f5',speeds=[1,10,30,60,120,300,600,1200,2400,5000,10000,25000,50000,100000,250000,500000,1000000];
+const dx=Array.from({length:10},(_,d)=>Math.sin(d*Math.PI/5)),dy=Array.from({length:10},(_,d)=>-Math.cos(d*Math.PI/5));dx[0]=0;for(let d=0;d<5;d++){dx[d+5]=-dx[d];dy[d+5]=-dy[d];}
+const ARCH=2048,RECENT=2049,FOLLOW=384,BATCH=512;
+const FADE_MS=30000,TRAIL_SLICE_MS=1000,TRAIL_SIZE=512,TRAIL_SLOTS=31;
+// Digit storage is bounded independently of the graphics cache. Export the full
+// new suffix before starting another calculation, so it remains drawable while
+// the worker is busy. Never wait until the certified prefix has been exhausted.
+const BUFFER_MAX=4194304,NEW_DIGITS_MAX=1048576;
+const archive=document.createElement('canvas');archive.width=archive.height=ARCH;
+const ac=archive.getContext('2d');
+const raster=ac.createImageData(ARCH,ARCH),pixels=new Uint32Array(raster.data.buffer),scratch=new Uint32Array(pixels.length);
+const OVERLAP_COLORS=['#71e2f5','#ff526b','#ff9840','#ffe061','#62e58b','#5b9dff','#b78aff','#f17cd5'];
+const COLOR_NAMES=['cyan','red','orange','yellow','green','blue','purple','pink'];
+const PACKED_COLORS=OVERLAP_COLORS.map(hex=>{
+ const rgb=parseInt(hex.slice(1),16),bytes=new Uint8Array([rgb>>16,(rgb>>8)&255,rgb&255,255]);
+ return new Uint32Array(bytes.buffer)[0];
+});
+const archiveHits=new Uint32Array(ARCH*ARCH),scratchHits=new Uint32Array(ARCH*ARCH);
+// Compact chained hash table for complete, undirected line segments. Counts
+// stay attached to geometry, not screen pixels. Fixed hash buckets and chunked
+// records avoid a large rehash pause as the drawing grows (about 26 B per edge).
+const EDGE_EPS=1e-6,EDGE_SHIFT=12,EDGE_CHUNK=1<<EDGE_SHIFT,EDGE_MASK=EDGE_CHUNK-1;
+const EDGE_BUCKET_COUNT=1<<21,edgeHeads=new Uint32Array(EDGE_BUCKET_COUNT);
+let edgeChunks=[],edgeCount=0;
+let dirtyL=ARCH,dirtyT=ARCH,dirtyR=-1,dirtyB=-1;
+let side=1024,x=0,y=0,minX=0,minY=0,maxX=0,maxY=0;
+const px=new Float64Array(RECENT),py=new Float64Array(RECENT),pointTime=new Float64Array(RECENT),pointEdge=new Uint32Array(RECENT);let pointNext=0,pointCount=0;
+const batchX=new Float64Array(BATCH+1),batchY=new Float64Array(BATCH+1),batchEdges=new Uint32Array(BATCH+1);
+// Each drawn digit keeps its exact geometry and shared segment ID for sharp zoom.
+// No screenshots are enlarged for the finished paused close-up.
+let geometryLog=[],detailCache=null,detailJob=null,detailToken=0,detailTimer=null;
+let detailBuildMaxMs=0;
+// Each second gets a small local raster, rather than magnifying the compressed
+// all-time archive. Reuse at most 31 layers (about 31 MiB of canvas pixels).
+const trailLayers=new Array(TRAIL_SLOTS);
+const trailScratch=document.createElement('canvas');trailScratch.width=trailScratch.height=TRAIL_SIZE;
+const trailScratchContext=trailScratch.getContext('2d');
+let lastTrailAt=-Infinity,fadeVisible=false;
+const bounds=new Float64Array(128*5);let boundsNext=0,boundsCount=0;
+let w=1,h=1,rx=1,ry=1,view={x:0,y:0,w:1,h:1},camX=0,camY=0,zoom=1,mode='follow',dirty=true,snap=true;
+let manualCamera=false,pan=null;
+const MIN_ZOOM=.000001,MAX_ZOOM=64;
+let worker=null,queue=[],queueIndex=0,head=0,available=0,pending=false,generated=0,precision=0,count=0,tail='',paused=false,credit=0,rateCount=0,rateTime=performance.now(),rate=0,lastFrame=performance.now(),lastHud=0,error='',waiting=false;
+let effectiveSpeed=0,pendingAt=0,pendingEstimate=0,lastCalculationMs=0,lastProduced=0;
+let longestCalculationMs=0,longestFrameMs=0,emptyBufferEvents=0,wasEmpty=false;
+let workerCalculations=0;
+let perfMode=$('performance').value,ceiling=speeds[Number($('speed').value)],speed=Math.min(2400,ceiling),limit=Number($('guard').value)||Infinity,guardStopped=false,length=Number($('length').value),dim=$('fade').checked;
+let fps=0,rafFps=0,frameCount=0,renderCount=0,statTime=performance.now(),lastTune=statTime,tuneCount=0,lastRender=0,frameCost=0,stepCost=.001;
+function pushPoint(a,b,now=performance.now()){px[pointNext]=a;py[pointNext]=b;pointTime[pointNext]=now;pointEdge[pointNext]=0;pointNext=(pointNext+1)%RECENT;pointCount=Math.min(RECENT,pointCount+1);}
+function pointIndex(i){return (pointNext-pointCount+i+RECENT)%RECENT;}
+function edgeHash(gx,gy,meta){
+ let h=Math.imul(gx|0,0x9e3779b1)^Math.imul(gy|0,0x85ebca6b)^Math.imul(meta,0xc2b2ae35);
+ h^=Math.imul(Math.floor(gx/4294967296)|0,0x27d4eb2d)^Math.imul(Math.floor(gy/4294967296)|0,0x165667b1);
+ h=Math.imul(h^(h>>>16),0x7feb352d);return (h^(h>>>15))&(EDGE_BUCKET_COUNT-1);
+}
+function edgeAxis(ax,ay,bx,by){
+ const vx=bx-ax,vy=by-ay;let axis=0,best=-1;
+ for(let d=0;d<5;d++){const dot=Math.abs(vx*dx[d]+vy*dy[d]);if(dot>best){best=dot;axis=d;}}
+ return axis;
+}
+function lineEdge(ax,ay,bx,by,create=false,axis=edgeAxis(ax,ay,bx,by),span=Math.round(Math.hypot(bx-ax,by-ay))){
+ const mx=(ax+bx)*.5,my=(ay+by)*.5,meta=span*8+axis;
+ const gx=Math.round(mx/EDGE_EPS),gy=Math.round(my/EDGE_EPS);
+ // Probe neighboring bins as well: adding and subtracting floating-point steps
+ // can place the same midpoint on opposite sides of a quantization boundary.
+ for(let ox=-1;ox<=1;ox++)for(let oy=-1;oy<=1;oy++){
+  let id=edgeHeads[edgeHash(gx+ox,gy+oy,meta)];
+  while(id){
+   const index=id-1,chunk=edgeChunks[index>>>EDGE_SHIFT],slot=index&EDGE_MASK;
+   if(chunk.meta[slot]===meta&&Math.abs(chunk.x[slot]-mx)<=EDGE_EPS&&Math.abs(chunk.y[slot]-my)<=EDGE_EPS)return id;
+   id=chunk.next[slot];
+  }
+ }
+ if(!create)return 0;
+ const index=edgeCount++,part=index>>>EDGE_SHIFT,slot=index&EDGE_MASK;
+ let chunk=edgeChunks[part];
+ if(!chunk)chunk=edgeChunks[part]={x:new Float64Array(EDGE_CHUNK),y:new Float64Array(EDGE_CHUNK),meta:new Uint16Array(EDGE_CHUNK),passes:new Uint32Array(EDGE_CHUNK),next:new Uint32Array(EDGE_CHUNK)};
+ const bucket=edgeHash(gx,gy,meta),id=index+1;
+ chunk.x[slot]=mx;chunk.y[slot]=my;chunk.meta[slot]=meta;chunk.next[slot]=edgeHeads[bucket];edgeHeads[bucket]=id;
+ return id;
+}
+function edgePasses(id){
+ if(!id)return 1;const index=id-1;return edgeChunks[index>>>EDGE_SHIFT].passes[index&EDGE_MASK]||1;
+}
+function countSegment(ax,ay,bx,by,axis=edgeAxis(ax,ay,bx,by),span=Math.round(Math.hypot(bx-ax,by-ay))){
+ const id=lineEdge(ax,ay,bx,by,true,axis,span),index=id-1,chunk=edgeChunks[index>>>EDGE_SHIFT],slot=index&EDGE_MASK;
+ const passes=chunk.passes[slot]=Math.min(4294967295,chunk.passes[slot]+1),k=ARCH/side,off=ARCH/2;
+ rasterLine(Math.round(ax*k+off),Math.round(ay*k+off),Math.round(bx*k+off),Math.round(by*k+off),passes);
+ return id;
+}
+function appendColoredLine(paths,ax,ay,bx,by,opacity=32,id=lineEdge(ax,ay,bx,by)){
+ const color=(edgePasses(id)-1)%OVERLAP_COLORS.length,key=(opacity-1)*OVERLAP_COLORS.length+color;
+ let path=paths.get(key);if(!path){path=new Path2D();paths.set(key,path);}
+ path.moveTo(ax,ay);path.lineTo(bx,by);
+}
+function strokeColors(context,paths){
+ for(const [key,path] of paths){
+  context.strokeStyle=OVERLAP_COLORS[key%OVERLAP_COLORS.length];
+  context.globalAlpha=(Math.floor(key/OVERLAP_COLORS.length)+1)/32;context.stroke(path);
+ }
+ context.globalAlpha=1;
+}
+function invalidateDetail(){
+ detailToken++;if(detailTimer!==null)clearTimeout(detailTimer);
+ detailTimer=null;detailJob=null;detailCache=null;$('detailStatus').hidden=true;
+}
+function detailEnabled(){return paused&&geometryLog.length>0&&zoom>=.25&&(manualCamera||zoom>=1);}
+function visibleWorld(){
+ const cx=view.x+view.w/2,cy=view.y+view.h/2,pad=3/zoom;
+ return {a:camX-cx/zoom-pad,b:camY-cy/zoom-pad,c:camX+(w-cx)/zoom+pad,d:camY+(h-cy)/zoom+pad};
+}
+function coversDetail(cache,rect,fading){
+ return cache&&cache.version===count&&cache.fading===fading&&rect.a>=cache.a&&rect.b>=cache.b&&rect.c<=cache.c&&rect.d<=cache.d;
+}
+function requestDetail(now){
+ const rect=visibleWorld(),fading=mode==='follow'&&dim;
+ if(coversDetail(detailCache,rect,fading))return detailCache;
+ if(coversDetail(detailJob,rect,fading))return null;
+ detailToken++;if(detailTimer!==null)clearTimeout(detailTimer);
+ const token=detailToken,padX=(rect.c-rect.a)*.2,padY=(rect.d-rect.b)*.2;
+ const job=detailJob={version:count,fading,a:rect.a-padX,b:rect.b-padY,c:rect.c+padX,d:rect.d+padY,
+  groups:new Map(),block:0,offset:0,x:0,y:0,segments:0,startedAt:now};
+ $('detailStatus').hidden=false;
+ function build(){
+  detailTimer=null;if(token!==detailToken||!paused)return;
+  const started=performance.now(),deadline=started+4;let checked=0;
+  while(job.block<geometryLog.length){
+   const block=geometryLog[job.block];
+   if(job.offset===0){
+    if(block.c<job.a||block.a>job.c||block.d<job.b||block.b>job.d||fading&&now-block.time>=FADE_MS){job.block++;if(++checked%16===0&&performance.now()>=deadline)break;continue;}
+    job.x=block.x;job.y=block.y;
+   }
+   const key=fading?Math.floor(block.time/TRAIL_SLICE_MS):0;
+   let group=job.groups.get(key);
+   if(!group){group={time:block.time,paths:new Map()};job.groups.set(key,group);}
+   else group.time=Math.min(group.time,block.time);
+   while(job.offset<block.digits.length){
+    const ax=job.x,ay=job.y,id=block.edges[job.offset],digit=block.digits[job.offset++];
+    job.x+=dx[digit]*block.length;job.y+=dy[digit]*block.length;
+    if(Math.max(ax,job.x)>=job.a&&Math.min(ax,job.x)<=job.c&&Math.max(ay,job.y)>=job.b&&Math.min(ay,job.y)<=job.d){
+     appendColoredLine(group.paths,ax,ay,job.x,job.y,32,id);job.segments++;
+    }
+    if(++checked%16===0&&performance.now()>=deadline)break;
+   }
+   if(job.offset===block.digits.length){job.block++;job.offset=0;}
+   if(performance.now()>=deadline)break;
+  }
+  detailBuildMaxMs=Math.max(detailBuildMaxMs,performance.now()-started);
+  if(token!==detailToken)return;
+  if(job.block<geometryLog.length){detailTimer=setTimeout(build,0);return;}
+  detailCache=job;detailJob=null;$('detailStatus').hidden=true;dirty=true;
+ }
+ detailTimer=setTimeout(build,16);return null;
+}
+function renderDetail(cache,now,centerX,centerY){
+ ctx.setTransform(rx*zoom,0,0,ry*zoom,rx*(centerX-camX*zoom),ry*(centerY-camY*zoom));
+ ctx.lineWidth=1.15/zoom;ctx.lineCap='butt';ctx.lineJoin='bevel';let visible=false;
+ for(const group of cache.groups.values()){
+  const alpha=cache.fading?trailOpacity(group.time,now):1;if(alpha<=0)continue;visible=true;
+  for(const [key,path] of group.paths){ctx.strokeStyle=OVERLAP_COLORS[key%OVERLAP_COLORS.length];ctx.globalAlpha=alpha;ctx.stroke(path);}
+ }
+ ctx.globalAlpha=1;fadeVisible=cache.fading&&visible;
+}
+function trailOpacity(createdAt,now){return Math.max(0,Math.min(1,1-(now-createdAt)/FADE_MS));}
+function recordTrail(n,now,a,b,c,d){
+ const epoch=Math.floor(now/TRAIL_SLICE_MS),slot=epoch%TRAIL_SLOTS;
+ let layer=trailLayers[slot];
+ if(!layer){
+  const image=document.createElement('canvas');image.width=image.height=TRAIL_SIZE;
+  layer=trailLayers[slot]={image,context:image.getContext('2d'),epoch:-1,createdAt:0,cx:0,cy:0,side:0};
+ }
+ const tc=layer.context;
+ if(layer.epoch!==epoch){
+  tc.setTransform(1,0,0,1,0,0);tc.clearRect(0,0,TRAIL_SIZE,TRAIL_SIZE);
+  layer.epoch=epoch;layer.createdAt=now;layer.cx=(a+c)/2;layer.cy=(b+d)/2;
+  layer.side=Math.max(256,TRAIL_SIZE/Math.max(.05,zoom),2.2*(c-a),2.2*(d-b));
+ }
+ const extent=Math.max(Math.abs(a-layer.cx),Math.abs(c-layer.cx),Math.abs(b-layer.cy),Math.abs(d-layer.cy));
+ while(extent>layer.side*.48){
+  trailScratchContext.clearRect(0,0,TRAIL_SIZE,TRAIL_SIZE);
+  trailScratchContext.drawImage(layer.image,TRAIL_SIZE/4,TRAIL_SIZE/4,TRAIL_SIZE/2,TRAIL_SIZE/2);
+  tc.setTransform(1,0,0,1,0,0);tc.clearRect(0,0,TRAIL_SIZE,TRAIL_SIZE);
+  tc.drawImage(trailScratch,0,0);layer.side*=2;
+ }
+ const k=TRAIL_SIZE/layer.side;
+ tc.setTransform(k,0,0,k,TRAIL_SIZE/2-layer.cx*k,TRAIL_SIZE/2-layer.cy*k);
+ tc.lineWidth=1/k;tc.lineCap='butt';tc.lineJoin='bevel';
+ const paths=new Map();for(let i=1;i<=n;i++)appendColoredLine(paths,batchX[i-1],batchY[i-1],batchX[i],batchY[i],32,batchEdges[i]);
+ strokeColors(tc,paths);
+ lastTrailAt=now;
+}
+function renderTrail(now,centerX,centerY){
+ let visible=false;ctx.imageSmoothingEnabled=true;
+ for(const layer of trailLayers){
+  if(!layer||layer.epoch<0)continue;
+  const life=trailOpacity(layer.createdAt,now);if(!life)continue;visible=true;
+  const left=centerX+(layer.cx-layer.side/2-camX)*zoom,top=centerY+(layer.cy-layer.side/2-camY)*zoom,size=layer.side*zoom;
+  if(left>w||top>h||left+size<0||top+size<0)continue;
+  // Keep cached history behind the crisp live line. Suppress enlarged raster
+  // pixels smoothly as the camera zooms in, instead of exposing chunky blocks.
+  const pixelSize=size/TRAIL_SIZE,detail=Math.min(1,Math.pow(1.25/Math.max(1.25,pixelSize),4));
+  ctx.globalAlpha=.24*life*life*detail;ctx.drawImage(layer.image,left,top,size,size);
+ }
+ ctx.globalAlpha=1;return visible;
+}
+function updateView(){
+ const hud=$('hud'),r=hud.hidden?null:hud.getBoundingClientRect();
+ const old=view;view={x:0,y:0,w,h};
+ if(r&&w-r.right>=300){view.x=r.right+10;view.w=Math.max(1,w-view.x);}
+ else if(r&&h-r.bottom>=180){view.y=r.bottom+8;view.h=Math.max(1,h-view.y);}
+ if(old.x!==view.x||old.y!==view.y||old.w!==view.w||old.h!==view.h){dirty=true;snap=true;}
+}
+function resize(){
+ w=Math.max(1,innerWidth);h=Math.max(1,innerHeight);const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(4000000/(w*h)));
+ canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));rx=canvas.width/w;ry=canvas.height/h;updateView();dirty=snap=true;
+}
+function startEngine(){
+ if(worker)worker.terminate();worker=null;queue=[];queueIndex=head=0;available=0;pending=false;generated=0;precision=0;error='';waiting=false;
+ effectiveSpeed=pendingAt=pendingEstimate=lastCalculationMs=lastProduced=0;
+ longestCalculationMs=longestFrameMs=emptyBufferEvents=workerCalculations=0;wasEmpty=false;
+ try{
+  const code=makePiEngine.toString()+`\nconst engine=makePiEngine();onmessage=e=>{try{const start=performance.now();const out=engine.take(e.data.n,e.data.limit);out.computeMs=performance.now()-start;postMessage(out,[out.digits.buffer]);}catch(err){postMessage({error:String(err)});}};`;
+  const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));let instance;
+  try{instance=new Worker(url);}finally{URL.revokeObjectURL(url);}worker=instance;
+  instance.onmessage=e=>{
+   if(worker!==instance)return;pending=false;
+   if(e.data.error){failEngine(e.data.error);return;}
+   const a=e.data.digits;
+   if(!(a instanceof Uint8Array)||!a.length||a.length+available>BUFFER_MAX||e.data.precision!==generated+a.length){failEngine('Invalid digit block');return;}
+   queue.push(a);available+=a.length;generated+=a.length;precision=e.data.precision;
+   lastProduced=a.length;lastCalculationMs=Math.max(1,e.data.computeMs);
+   longestCalculationMs=Math.max(longestCalculationMs,lastCalculationMs);workerCalculations++;
+   waiting=false;
+  };
+  instance.onerror=e=>{if(worker!==instance)return;failEngine(e.message||'Worker could not run');};
+  instance.onmessageerror=()=>{if(worker===instance)failEngine('Could not receive the calculated digits');};
+ }catch(e){failEngine('Browser worker unavailable: '+e.message);}
+}
+function failEngine(message){if(worker)worker.terminate();worker=null;pending=false;waiting=false;error='Calculation stopped: '+message+' · Restart to retry.';paused=true;$('pause').textContent='Resume';}
+function nextCalculation(){
+ const n=Math.min(NEW_DIGITS_MAX,Math.max(8192,Math.ceil(generated*.5)),Math.max(0,limit-generated));
+ // A growing prefix costs more than the previous one. Keep additional time in
+ // reserve for machine load and nonlinear BigInt division / decimal conversion.
+ const estimate=Math.max(80,lastCalculationMs*Math.pow((generated+n)/Math.max(8192,generated),1.4)*1.35);
+ return {n,estimate};
+}
+function requestDigits(){
+ if(pending||paused||error||document.hidden||!worker||generated>=limit)return;
+ const plan=nextCalculation();
+ const reserve=Math.max(8192,speed*plan.estimate/1000*1.5);
+ if(plan.n<=0||available+plan.n>BUFFER_MAX||available>reserve)return;
+ pending=true;pendingAt=performance.now();pendingEstimate=plan.estimate;
+ worker.postMessage({n:plan.n,limit});
+}
+function pacedSpeed(now){
+ if(!available)return 0;
+ if(generated>=limit)return speed; // The complete finite run is already ready.
+ const estimate=pending?pendingEstimate:nextCalculation().estimate;
+ const elapsed=pending?Math.max(0,now-pendingAt):0;
+ // If a calculation overruns its estimate, stretch the remaining reserve.
+ // Recompute this every frame; an unexpectedly slow block must not drain it.
+ const horizon=Math.max(400,estimate-elapsed+estimate*.25,elapsed*.35)/1000;
+ const production=lastProduced?lastProduced*1000/lastCalculationMs*.85:speed;
+ return Math.max(0,Math.min(speed,production,available/horizon*.8));
+}
+function popDigit(){
+ const a=queue[queueIndex],d=a[head++];available--;
+ if(head===a.length){queue[queueIndex++]=null;head=0;if(queueIndex>=32){queue=queue.slice(queueIndex);queueIndex=0;}}
+ return d;
+}
+// All history lives in one fixed-size pixel buffer. Expansion max-pools occupied
+// pixels into the central half. No canvas readbacks or unbounded vector paths.
+function expandArchive(){
+ scratch.fill(0);scratchHits.fill(0);const half=ARCH/2,offset=ARCH/4;
+ for(let j=0;j<half;j++){let src=2*j*ARCH,dst=(j+offset)*ARCH+offset;for(let i=0;i<half;i++,src+=2,dst++){const hits=Math.max(archiveHits[src],archiveHits[src+1],archiveHits[src+ARCH],archiveHits[src+ARCH+1]);scratchHits[dst]=hits;scratch[dst]=hits?PACKED_COLORS[(hits-1)%PACKED_COLORS.length]:0;}}
+ pixels.set(scratch);archiveHits.set(scratchHits);side*=2;dirtyL=dirtyT=0;dirtyR=dirtyB=ARCH-1;
+}
+function flushArchive(){
+ if(dirtyR>=dirtyL&&dirtyB>=dirtyT){ac.putImageData(raster,0,0,dirtyL,dirtyT,dirtyR-dirtyL+1,dirtyB-dirtyT+1);dirtyL=dirtyT=ARCH;dirtyR=dirtyB=-1;}
+}
+function rasterLine(ax,ay,bx,by,hits=1){
+ const sx=ax<bx?1:-1,sy=ay<by?1:-1,ddx=Math.abs(bx-ax),ddy=-Math.abs(by-ay);let err=ddx+ddy;
+ while(true){const at=ay*ARCH+ax,level=Math.max(archiveHits[at],hits);archiveHits[at]=level;pixels[at]=PACKED_COLORS[(level-1)%PACKED_COLORS.length];if(ax===bx&&ay===by)break;const e=err*2;if(e>=ddy){err+=ddy;ax+=sx;}if(e<=ddx){err+=ddx;ay+=sy;}}
+}
+function drawBatch(n,now=performance.now()){
+ batchX[0]=x;batchY[0]=y;const drawn=new Uint8Array(n),edges=new Uint32Array(n);let s='',a=x,b=y,c=x,d=y;
+ for(let i=1;i<=n;i++){
+  const digit=popDigit();drawn[i-1]=digit;x+=dx[digit]*length;y+=dy[digit]*length;batchX[i]=x;batchY[i]=y;pushPoint(x,y,now);if(i>n-72)s+=digit;
+  if(x<a)a=x;if(x>c)c=x;if(y<b)b=y;if(y>d)d=y;
+ }
+ minX=Math.min(minX,a);maxX=Math.max(maxX,c);minY=Math.min(minY,b);maxY=Math.max(maxY,d);
+ // Merge the small drawing batches from one frame. The camera's history must
+ // cover a time window even when a fast frame needs many batches.
+ const previous=5*((boundsNext+127)%128);
+ if(boundsCount&&bounds[previous]===now){
+  bounds[previous+1]=Math.min(bounds[previous+1],a);bounds[previous+2]=Math.min(bounds[previous+2],b);
+  bounds[previous+3]=Math.max(bounds[previous+3],c);bounds[previous+4]=Math.max(bounds[previous+4],d);
+ }else{
+  const bi=5*boundsNext;bounds[bi]=now;bounds[bi+1]=a;bounds[bi+2]=b;bounds[bi+3]=c;bounds[bi+4]=d;
+  boundsNext=(boundsNext+1)%128;boundsCount=Math.min(128,boundsCount+1);
+ }
+ count+=n;tail=(tail+s).slice(-72);
+ geometryLog.push({digits:drawn,edges,x:batchX[0],y:batchY[0],length,time:now,a,b,c,d});
+ while(Math.max(-minX,maxX,-minY,maxY)>side*.48)expandArchive();
+ const k=ARCH/side,off=ARCH/2;
+ for(let i=1;i<=n;i++){
+  const id=countSegment(batchX[i-1],batchY[i-1],batchX[i],batchY[i],drawn[i-1]%5,length);
+  edges[i-1]=batchEdges[i]=id;pointEdge[(pointNext-n+i-1+RECENT)%RECENT]=id;
+ }
+ recordTrail(n,now,a,b,c,d);
+ dirtyL=Math.min(dirtyL,Math.round(a*k+off));dirtyT=Math.min(dirtyT,Math.round(b*k+off));dirtyR=Math.max(dirtyR,Math.round(c*k+off));dirtyB=Math.max(dirtyB,Math.round(d*k+off));dirty=true;
+}
+function boundsRecent(){
+ let a=x,b=y,c=x,d=y;for(let i=Math.max(0,pointCount-FOLLOW);i<pointCount;i++){const j=pointIndex(i);a=Math.min(a,px[j]);b=Math.min(b,py[j]);c=Math.max(c,px[j]);d=Math.max(d,py[j]);}
+ // At high speeds, also frame a short time window, not just the last few digits.
+ // Keep the last movement frame after pausing.
+ if(speed>=5000&&boundsCount){const cutoff=bounds[5*((boundsNext+127)%128)]-180;for(let i=0;i<boundsCount;i++){const j=5*((boundsNext-1-i+128)%128);if(bounds[j]<cutoff)break;a=Math.min(a,bounds[j+1]);b=Math.min(b,bounds[j+2]);c=Math.max(c,bounds[j+3]);d=Math.max(d,bounds[j+4]);}}
+ return [a,b,c,d];
+}
+function fit(a,b,c,d,cx,cy){const sw=Math.max(1,view.w*.84),sh=Math.max(1,view.h*.84);return Math.min(4,sw/Math.max(30,2*Math.max(Math.abs(a-cx),Math.abs(c-cx))),sh/Math.max(30,2*Math.max(Math.abs(b-cy),Math.abs(d-cy))));}
+function updateCamera(dt){
+ if(paused&&manualCamera){snap=false;return false;}
+ const prevX=camX,prevY=camY,prevZ=zoom;
+ if(mode==='all'){
+  camX=(minX+maxX)/2;camY=(minY+maxY)/2;const target=fit(minX,minY,maxX,maxY,camX,camY);zoom=target;
+ }else{
+  const [a,b,c,d]=boundsRecent(),target=fit(a,b,c,d,x,y),p=snap?1:1-Math.exp(-dt/120),z=snap?1:1-Math.exp(-dt/(target<zoom?100:420));
+  camX+=(x-camX)*p;camY+=(y-camY)*p;zoom=Math.exp(Math.log(zoom)+(Math.log(target)-Math.log(zoom))*z);
+  // A rapid walk or mode change must never leave the latest point off-screen.
+  const ax=view.w*.39/zoom,ay=view.h*.39/zoom;camX=Math.max(x-ax,Math.min(x+ax,camX));camY=Math.max(y-ay,Math.min(y+ay,camY));
+  if(Math.abs(x-camX)*zoom<.05)camX=x;if(Math.abs(y-camY)*zoom<.05)camY=y;if(Math.abs(Math.log(target/zoom))<.0001)zoom=target;
+ }
+ snap=false;return prevX!==camX||prevY!==camY||prevZ!==zoom;
+}
+function render(now=performance.now()){
+ const centerX=view.x+view.w/2,centerY=view.y+view.h/2;
+ ctx.setTransform(rx,0,0,ry,0,0);ctx.globalAlpha=1;ctx.fillStyle=BG;ctx.fillRect(0,0,w,h);
+ const wantsDetail=detailEnabled();if(!wantsDetail&&detailJob)invalidateDetail();
+ const fine=wantsDetail?requestDetail(now):null;
+ if(fine){renderDetail(fine,now,centerX,centerY);}
+ else if(mode==='follow'&&dim){fadeVisible=renderTrail(now,centerX,centerY);}
+ else{
+  fadeVisible=false;flushArchive();
+  const left=camX-centerX/zoom,top=camY-centerY/zoom,right=left+w/zoom,bottom=top+h/zoom,k=ARCH/side;
+  const a=Math.max(0,(left+side/2)*k),b=Math.max(0,(top+side/2)*k),c=Math.min(ARCH,(right+side/2)*k),d=Math.min(ARCH,(bottom+side/2)*k);
+  if(c>a&&d>b){ctx.imageSmoothingEnabled=true;ctx.drawImage(archive,a,b,c-a,d-b,(a/k-side/2-left)*zoom,(b/k-side/2-top)*zoom,(c-a)/k*zoom,(d-b)/k*zoom);}
+ }
+ // Only a constant number of recent points are ever rendered as vectors.
+ if(!fine&&mode==='follow'&&pointCount>1){
+  ctx.setTransform(rx*zoom,0,0,ry*zoom,rx*(centerX-camX*zoom),ry*(centerY-camY*zoom));
+  ctx.lineWidth=1.15/zoom;ctx.lineCap='butt';ctx.lineJoin='bevel';
+  const paths=new Map();
+  for(let i=1;i<pointCount;i++){
+   const j=pointIndex(i),previous=pointIndex(i-1),alpha=dim?trailOpacity(pointTime[j],now):1;
+   if(alpha>0)appendColoredLine(paths,px[previous],py[previous],px[j],py[j],Math.ceil(alpha*32),pointEdge[j]);
+  }
+  strokeColors(ctx,paths);
+ }
+ ctx.setTransform(rx,0,0,ry,0,0);const ex=centerX+(x-camX)*zoom,ey=centerY+(y-camY)*zoom;ctx.beginPath();ctx.arc(ex,ey,3.3,0,Math.PI*2);ctx.fillStyle='#f1fcff';ctx.fill();ctx.beginPath();ctx.arc(ex,ey,6.2,0,Math.PI*2);ctx.strokeStyle=INK;ctx.lineWidth=1;ctx.stroke();dirty=false;
+}
+function updateHud(now,force=false){
+ if(!force&&now-lastHud<250)return;lastHud=now;
+ if(now-rateTime>=500){rate=Math.round((count-rateCount)*1000/(now-rateTime));rateTime=now;rateCount=count;}
+ $('count').textContent=count.toLocaleString();$('rate').textContent=paused?'0':rate.toLocaleString();$('fps').textContent=paused?'—':String(Math.round(fps));$('buffer').textContent=available.toLocaleString();$('digits').textContent=count===0?'Calculating…':count<=72?(tail[0]+(count>1?'.'+tail.slice(1):'')):'…'+tail;
+ $('navigationHint').hidden=!paused;
+ if(!pan)canvas.style.cursor=paused?'grab':'';
+ $('cameraInfo').textContent=(zoom*100).toLocaleString(undefined,{maximumFractionDigits:1})+'% zoom';
+ $('targetInfo').textContent='Drawing target: '+Math.round(effectiveSpeed).toLocaleString()+' / sec';
+ const calculating=pending?'Preparing next block · ':'';
+ $('supplyInfo').textContent=calculating+(available?Math.round(available/Math.max(1,effectiveSpeed))+' sec of digits at current pace':'Building a digit reserve…');
+ $('diagnostics').textContent='Longest frame: '+longestFrameMs.toFixed(1)+' ms · Longest calculation: '+(longestCalculationMs/1000).toFixed(2)+' sec · Empty-reserve events after startup: '+emptyBufferEvents;
+ $('status').textContent=error||(guardStopped?'Safety limit reached · raise the limit, then Resume.':(paused?'Paused · ':waiting?'Waiting for more π digits · ':'')+precision.toLocaleString()+' digits calculated · '+Math.max(0,count-1).toLocaleString()+' decimal places drawn');
+}
+function tune(now){
+ if(now-statTime>=500){const elapsed=now-statTime;fps=renderCount*1000/elapsed;rafFps=frameCount*1000/elapsed;renderCount=frameCount=0;statTime=now;}
+ if(now-lastTune<1000)return;
+ const actual=(count-tuneCount)*1000/(now-lastTune);tuneCount=count;lastTune=now;
+ if(paused||perfMode==='manual'||document.hidden)return;
+ const max=perfMode==='max',budget=max?12:5,targetFps=max?30:60;
+ // Do not confuse a temporarily empty calculation buffer with graphics overload.
+ if(rafFps<targetFps*.85||frameCost>budget+3){speed=Math.max(Math.min(1,ceiling),Math.floor(speed*.72));credit=Math.min(credit,speed*.1);}
+ else if(!waiting&&effectiveSpeed>=speed*.9&&actual>=effectiveSpeed*.75&&frameCost<budget+1&&rafFps>=targetFps*.9){speed=Math.min(ceiling,Math.max(speed+1,Math.ceil(speed*(max?1.7:1.45))));}
+ else if(!waiting&&effectiveSpeed>=speed*.9&&available>Math.min(1000,speed*.1)&&actual<effectiveSpeed*.65){speed=Math.max(1,Math.min(ceiling,Math.ceil(actual*1.15)));}
+}
+function frame(now){
+ const start=performance.now(),frameDelta=Math.max(0,now-lastFrame),dt=Math.min(40,frameDelta);lastFrame=now;
+ if(document.hidden){credit=0;requestAnimationFrame(frame);return;}
+ frameCount++;if(!paused)longestFrameMs=Math.max(longestFrameMs,frameDelta);
+ if(!paused){
+  const budget=perfMode==='max'?12:5,deadline=start+budget;
+  requestDigits();effectiveSpeed=pacedSpeed(start);
+  // No catch-up debt may accumulate while waiting for digits or a delayed frame.
+  credit=Math.min(Math.max(1,effectiveSpeed*.04),credit+effectiveSpeed*dt/1000);
+  let n=Math.min(Math.floor(credit),available,Math.max(0,limit-count));
+  while(n>0&&performance.now()<deadline){
+   const remaining=Math.max(.1,deadline-performance.now());const batch=Math.min(n,BATCH,Math.max(1,Math.floor(remaining*.65/Math.max(.00001,stepCost))));
+   const t=performance.now();drawBatch(batch,now);const measured=(performance.now()-t)/batch;if(measured>0)stepCost=stepCost*.85+measured*.15;
+   n-=batch;credit-=batch;
+  }
+  waiting=available===0&&pending;
+  const empty=waiting&&count>0;if(empty&&!wasEmpty)emptyBufferEvents++;wasEmpty=empty;
+  if(!available)credit=Math.min(credit,1);
+  if(count>=limit){guardStopped=true;paused=true;credit=0;$('pause').textContent='Resume';}
+ }
+ const renderInterval=perfMode==='max'?1000/30:1000/60;
+ if(snap||lastRender===0||now-lastRender>=renderInterval-1.2){const elapsed=lastRender?Math.min(100,now-lastRender):dt;const fading=mode==='follow'&&dim&&(fadeVisible||now-lastTrailAt<FADE_MS);if(updateCamera(elapsed)||dirty||fading){render(now);renderCount++;}lastRender=now;}
+ const cost=performance.now()-start;frameCost=frameCost*.88+cost*.12;tune(now);updateHud(now);requestAnimationFrame(frame);
+}
+function resetController(){const now=performance.now();credit=0;speed=perfMode==='manual'?ceiling:Math.min(ceiling,perfMode==='max'?10000:2400);lastTune=statTime=now;tuneCount=count;frameCount=renderCount=0;frameCost=0;fps=rafFps=0;}
+function togglePause(){if(error)return;if(guardStopped&&count>=limit)return;guardStopped=false;paused=!paused;manualCamera=paused;stopPan();if(!paused)invalidateDetail();dirty=true;credit=0;rate=0;rateCount=count;rateTime=performance.now();lastTune=rateTime;tuneCount=count;$('pause').textContent=paused?'Resume':'Pause';updateHud(performance.now(),true);}
+function restart(){paused=false;manualCamera=false;stopPan();invalidateDetail();geometryLog=[];detailBuildMaxMs=0;guardStopped=false;count=0;tail='';credit=0;rate=0;rateCount=0;rateTime=performance.now();x=y=minX=minY=maxX=maxY=0;side=1024;pointNext=pointCount=boundsNext=boundsCount=0;pushPoint(0,0);pixels.fill(0);archiveHits.fill(0);edgeHeads.fill(0);edgeChunks=[];edgeCount=0;dirtyL=dirtyT=0;dirtyR=dirtyB=ARCH-1;for(const layer of trailLayers){if(layer)layer.epoch=-1;}lastTrailAt=-Infinity;fadeVisible=false;camX=camY=0;zoom=1;dirty=snap=true;$('pause').textContent='Pause';resetController();startEngine();updateHud(performance.now(),true);}
+function hideHud(hide){$('hud').hidden=hide;$('show').hidden=!hide;updateView();}
+function changeMode(next){manualCamera=false;stopPan();mode=next;$('follow').setAttribute('aria-pressed',String(mode==='follow'));$('all').setAttribute('aria-pressed',String(mode==='all'));$('follow').classList.toggle('primary',mode==='follow');$('all').classList.toggle('primary',mode==='all');$('fade').disabled=mode==='all';dirty=snap=true;}
+function canvasPoint(clientX,clientY){
+ const r=canvas.getBoundingClientRect();return {x:(clientX-r.left)*w/r.width,y:(clientY-r.top)*h/r.height};
+}
+function worldAt(clientX,clientY){
+ const p=canvasPoint(clientX,clientY);return {x:camX+(p.x-view.x-view.w/2)/zoom,y:camY+(p.y-view.y-view.h/2)/zoom};
+}
+function zoomAt(clientX,clientY,factor){
+ if(!paused||!Number.isFinite(factor)||factor<=0)return;
+ const p=canvasPoint(clientX,clientY),anchor=worldAt(clientX,clientY);
+ zoom=Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,zoom*factor));
+ camX=anchor.x-(p.x-view.x-view.w/2)/zoom;camY=anchor.y-(p.y-view.y-view.h/2)/zoom;
+ manualCamera=true;snap=false;dirty=true;updateHud(performance.now(),true);
+ if(pan){pan.x=clientX;pan.y=clientY;pan.camX=camX;pan.camY=camY;}
+}
+function stopPan(){
+ const previous=pan;pan=null;
+ if(previous&&canvas.hasPointerCapture(previous.id))canvas.releasePointerCapture(previous.id);
+ canvas.style.cursor=paused?'grab':'';
+}
+canvas.addEventListener('pointerdown',e=>{
+ if(!paused||e.button!==0||!e.isPrimary)return;e.preventDefault();
+ manualCamera=true;snap=false;pan={id:e.pointerId,x:e.clientX,y:e.clientY,camX,camY};
+ canvas.setPointerCapture(e.pointerId);canvas.style.cursor='grabbing';
+});
+canvas.addEventListener('pointermove',e=>{
+ if(!pan||pan.id!==e.pointerId||!paused)return;
+ const r=canvas.getBoundingClientRect();
+ camX=pan.camX-(e.clientX-pan.x)*w/r.width/zoom;camY=pan.camY-(e.clientY-pan.y)*h/r.height/zoom;dirty=true;
+});
+for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{if(pan&&pan.id===e.pointerId)stopPan();});
+canvas.addEventListener('wheel',e=>{
+ if(!paused)return;e.preventDefault();
+ const unit=e.deltaMode===1?16:e.deltaMode===2?h:1,delta=Math.max(-500,Math.min(500,e.deltaY*unit));
+ zoomAt(e.clientX,e.clientY,Math.exp(-delta*.0015));
+},{passive:false});
+canvas.addEventListener('dblclick',e=>{if(paused){e.preventDefault();zoomAt(e.clientX,e.clientY,2);}});
+window.addEventListener('blur',stopPan);
+$('speed').addEventListener('input',()=>{ceiling=speeds[Number($('speed').value)];$('speedValue').textContent=ceiling.toLocaleString()+' / sec';speed=perfMode==='manual'?ceiling:Math.min(speed,ceiling);credit=0;updateHud(performance.now(),true);});
+$('performance').addEventListener('change',()=>{perfMode=$('performance').value;resetController();dirty=true;updateHud(performance.now(),true);});
+$('guard').addEventListener('change',()=>{limit=Number($('guard').value)||Infinity;if(count>=limit){paused=true;guardStopped=true;$('pause').textContent='Resume';}else if(guardStopped){guardStopped=false;}updateHud(performance.now(),true);});
+document.addEventListener('visibilitychange',()=>{lastFrame=performance.now();lastTune=statTime=lastFrame;tuneCount=count;frameCount=renderCount=0;credit=0;});
+$('length').addEventListener('input',()=>{length=Number($('length').value);$('lengthValue').textContent=length+' units';});
+$('fade').addEventListener('change',()=>{dim=$('fade').checked;dirty=true;});
+$('follow').onclick=()=>changeMode('follow');$('all').onclick=()=>changeMode('all');
+$('pause').onclick=togglePause;$('reset').onclick=restart;$('hide').onclick=()=>hideHud(true);$('show').onclick=()=>hideHud(false);
+$('save').onclick=()=>{updateCamera(0);render();canvas.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='pi-walk-'+mode+'-'+count+'-digits.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);},'image/png');};
+if(!document.documentElement.requestFullscreen||!document.fullscreenEnabled){$('full').hidden=true;}else{$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch(e){$('status').textContent='Fullscreen is unavailable in this browser.';}};document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';});}
+window.addEventListener('keydown',e=>{if(e.target.closest('button,input,textarea,select')||e.ctrlKey||e.altKey||e.metaKey||e.repeat)return;const k=e.key.toLowerCase();if(e.code==='Space'){e.preventDefault();togglePause();}else if(k==='h')hideHud(!$('hud').hidden);else if(k==='r')restart();else if(k==='v')changeMode(mode==='follow'?'all':'follow');});
+window.addEventListener('resize',resize);if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(!$('hud').hidden)updateView();}).observe($('hud'));
+OVERLAP_COLORS.forEach((color,i)=>{
+ const item=document.createElement('span');item.textContent='● '+(i+1);item.style.color=color;
+ item.title=(i+1)+' pass'+(i?'es':'')+' · '+COLOR_NAMES[i];$('overlapKey').appendChild(item);
+});
+const svg=$('legend'),NS='http://www.w3.org/2000/svg';function element(name,attrs,txt){const el=document.createElementNS(NS,name);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);if(txt!==undefined)el.textContent=txt;svg.appendChild(el);}
+element('circle',{cx:50,cy:50,r:29,fill:'none',stroke:'#2b3b4b'});
+for(let d=0;d<10;d++){element('line',{x1:50,y1:50,x2:50+dx[d]*29,y2:50+dy[d]*29,stroke:d===0?'#e8fbff':INK,'stroke-width':d===0?1.8:1,opacity:d===0?1:.65});element('text',{x:50+dx[d]*42,y:50+dy[d]*42,'text-anchor':'middle','dominant-baseline':'central',fill:d===0?'#e8fbff':'#a4b4c7','font-size':10},d);}
+element('circle',{cx:50,cy:50,r:2,fill:INK});
+pushPoint(0,0);resize();startEngine();requestAnimationFrame(frame);
+</script>
+</body>
+</html>

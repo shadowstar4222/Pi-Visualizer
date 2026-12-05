@@ -1,0 +1,4 @@
+* text=auto
+# Preserve the standalone HTML download byte for byte.
+*.html -text
+*.md text eol=lf
